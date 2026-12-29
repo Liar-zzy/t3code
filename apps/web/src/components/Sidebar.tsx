@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+import {
+  isThreadNotificationsMuted,
+  setThreadsNotificationsMuted,
+} from "../mutedNotificationsStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -3086,6 +3090,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           canMarkLatestRunUnread(thread.latestRun, thread.source) &&
           threadRuntimeCanArchive(thread.runtime),
       );
+      const unmutedSelectedThreads = selectedThreads.filter(
+        (thread) => !isThreadNotificationsMuted(scopeThreadRef(thread.environmentId, thread.id)),
+      );
+      const mutedSelectedThreads = selectedThreads.filter((thread) =>
+        isThreadNotificationsMuted(scopeThreadRef(thread.environmentId, thread.id)),
+      );
       // Presets sync across environments, so the first selected thread's stand for all.
       const menuOpenedAt = new Date();
       const snoozePresets = resolveSnoozePresets(
@@ -3136,6 +3146,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {
                       id: "mark-unread",
                       label: gt`Mark unread (${{ count: markUnreadThreads.length }})`,
+                    },
+                  ]
+                : []),
+              ...(unmutedSelectedThreads.length > 0
+                ? [
+                    {
+                      id: "mute-notifications",
+                      label: gt`Mute notifications (${{ count: unmutedSelectedThreads.length }})`,
+                    },
+                  ]
+                : []),
+              ...(mutedSelectedThreads.length > 0
+                ? [
+                    {
+                      id: "unmute-notifications",
+                      label: gt`Unmute notifications (${{ count: mutedSelectedThreads.length }})`,
                     },
                   ]
                 : []),
@@ -3192,6 +3218,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
+        clicked.value !== "mute-notifications" &&
+        clicked.value !== "unmute-notifications" &&
         !checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value), messages)
       )
         return;
@@ -3264,6 +3292,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         for (const thread of markUnreadThreads) {
           markThreadUnread(scopeThreadRef(thread.environmentId, thread.id));
         }
+        clearSelection();
+        return;
+      }
+      if (clicked.value === "mute-notifications") {
+        setThreadsNotificationsMuted(
+          unmutedSelectedThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
+          true,
+        );
+        clearSelection();
+        return;
+      }
+      if (clicked.value === "unmute-notifications") {
+        setThreadsNotificationsMuted(
+          mutedSelectedThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
+          false,
+        );
         clearSelection();
         return;
       }
@@ -3440,6 +3484,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isPinned,
                 isSettled,
                 isSnoozed,
+                isNotificationsMuted: isThreadNotificationsMuted(threadRef),
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
@@ -3569,6 +3614,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
+            return;
+          case "mute-notifications":
+            setThreadsNotificationsMuted([threadRef], true);
+            return;
+          case "unmute-notifications":
+            setThreadsNotificationsMuted([threadRef], false);
             return;
           case "copy-path":
             if (!threadWorkspacePath) {

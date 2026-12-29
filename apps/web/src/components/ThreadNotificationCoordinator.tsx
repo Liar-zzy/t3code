@@ -56,6 +56,7 @@ import {
   resolveSidebarProjectScope,
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
+import { isThreadNotificationsMuted, useMutedNotificationsStore } from "../mutedNotificationsStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
@@ -110,8 +111,14 @@ export function startThreadNotifications(
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
   let notificationSequence = 0;
   let scopedProjectKeys: ReadonlySet<string> | null = null;
+  let excludedEnvironmentIds: ReadonlySet<EnvironmentId> = new Set(
+    useUiStateStore.getState().sidebarExcludedEnvironmentIds,
+  );
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
+  const isNotificationMuted = (environmentId: EnvironmentId, threadId: ThreadId) =>
+    excludedEnvironmentIds.has(environmentId) ||
+    isThreadNotificationsMuted({ environmentId, threadId });
 
   const activeThread = () =>
     (router.state.matches.at(-1)?.params ?? {}) as {
@@ -236,6 +243,7 @@ export function startThreadNotifications(
       const state = watched.get(ref.environmentId)?.previous.get(ref.threadId);
       return (
         hidden.has(key) ||
+        isNotificationMuted(ref.environmentId, ref.threadId) ||
         (live !== null && !live.has(key)) ||
         (scopedProjectKeys !== null && (!state || !inProjectScope(ref.environmentId, state.thread)))
       );
@@ -264,6 +272,7 @@ export function startThreadNotifications(
     const { thread, status } = state;
     if (
       !inProjectScope(environmentId, thread) ||
+      isNotificationMuted(environmentId, thread.id) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))
@@ -460,7 +469,8 @@ export function startThreadNotifications(
         quiet:
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
-          !inProjectScope(environmentId, state.thread),
+          !inProjectScope(environmentId, state.thread) ||
+          isNotificationMuted(environmentId, state.thread.id),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
@@ -473,7 +483,7 @@ export function startThreadNotifications(
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
-        if (!state) return;
+        if (!state || isNotificationMuted(environmentId, threadId)) return;
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
@@ -602,7 +612,14 @@ export function startThreadNotifications(
     closeHiddenPending();
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
+    if (state.sidebarExcludedEnvironmentIds !== previous.sidebarExcludedEnvironmentIds) {
+      excludedEnvironmentIds = new Set(state.sidebarExcludedEnvironmentIds);
+      closeHiddenPending();
+    }
     if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
+  });
+  const unsubscribeMutedNotifications = useMutedNotificationsStore.subscribe((state, previous) => {
+    if (state.mutedThreadKeys !== previous.mutedThreadKeys) closeHiddenPending();
   });
   const unsubscribeProjects = [
     registry.subscribe(environmentProjects.projectsAtom, syncProjectScope),
@@ -638,6 +655,7 @@ export function startThreadNotifications(
   return () => {
     unsubscribeSettings();
     unsubscribeProjectScope();
+    unsubscribeMutedNotifications();
     for (const unsubscribe of unsubscribeProjects) unsubscribe();
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();

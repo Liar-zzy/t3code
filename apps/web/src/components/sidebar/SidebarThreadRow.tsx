@@ -43,6 +43,8 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  BellIcon,
+  BellOffIcon,
   BotIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -79,6 +81,10 @@ import type { MessageResolver } from "../../i18n/messages";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
+import {
+  setThreadsNotificationsMuted,
+  useMutedNotificationsStore,
+} from "../../mutedNotificationsStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
@@ -1071,6 +1077,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
+  const isNotificationsMuted = useMutedNotificationsStore(
+    (state) => state.mutedThreadKeys[threadKey] === true,
+  );
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
   const openPrLink = useOpenPrLink();
@@ -1252,6 +1261,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     event.stopPropagation();
     onUnpin(threadRef);
+  };
+  const handleUnmuteNotificationsClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setThreadsNotificationsMuted([threadRef], false);
   };
   const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
     onSnooze(threadRef, preset);
@@ -1549,6 +1563,42 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       />
     )
   ) : null;
+  const mutedIndicator =
+    isNotificationsMuted && !props.preview ? (
+      !sortable?.isDragging ? (
+        <SharedTooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={gt`Unmute notifications`}
+              onClick={handleUnmuteNotificationsClick}
+              onPointerDown={(event) => event.stopPropagation()}
+              className="group/unmute inline-flex cursor-pointer items-center rounded-sm text-muted-foreground/65 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            />
+          }
+          label={
+            <>
+              <T>Unmute notifications</T>
+            </>
+          }
+        >
+          <BellOffIcon
+            aria-hidden
+            className="size-3 shrink-0 group-hover/unmute:hidden group-focus-visible/unmute:hidden"
+          />
+          <BellIcon
+            aria-hidden
+            className="hidden size-3 shrink-0 group-hover/unmute:block group-focus-visible/unmute:block"
+          />
+        </SharedTooltipTrigger>
+      ) : (
+        <BellOffIcon
+          aria-label={gt`Notifications muted`}
+          role="img"
+          className="size-3 shrink-0 text-muted-foreground/65"
+        />
+      )
+    ) : null;
 
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
@@ -2015,6 +2065,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               titleLineItems
             ) : null}
             {pinIndicator}
+            {mutedIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2239,6 +2290,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
+              {mutedIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>

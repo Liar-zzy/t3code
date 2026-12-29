@@ -22,6 +22,8 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | "mute-notifications"
+  | "unmute-notifications"
   | GroupMenuId
   | "rename"
   | "regenerate-title"
@@ -121,6 +123,7 @@ export interface ThreadActionMenuState {
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
+  readonly isNotificationsMuted?: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
@@ -172,6 +175,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "mute-notifications",
+    "unmute-notifications",
     "share-guest",
     "copy",
     "copy-path",
@@ -417,6 +422,15 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
+    state.isNotificationsMuted
+      ? {
+          id: "unmute-notifications" as const,
+          label: resolve(msg("Unmute notifications")),
+        }
+      : {
+          id: "mute-notifications" as const,
+          label: resolve(msg("Mute notifications")),
+        },
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -602,6 +616,17 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
+    state.isNotificationsMuted
+      ? {
+          id: "unmute-notifications" as const,
+          label: resolve(msg("Unmute notifications")),
+          icon: "bell",
+        }
+      : {
+          id: "mute-notifications" as const,
+          label: resolve(msg("Mute notifications")),
+          icon: "bell-off",
+        },
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),

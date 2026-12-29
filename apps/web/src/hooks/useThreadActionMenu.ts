@@ -34,6 +34,10 @@ import {
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import {
+  isThreadNotificationsMuted,
+  setThreadsNotificationsMuted,
+} from "../mutedNotificationsStore";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -163,6 +167,7 @@ export function useThreadActionMenu(input: {
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+        isNotificationsMuted: isThreadNotificationsMuted(threadRef),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
@@ -331,6 +336,12 @@ export function useThreadActionMenu(input: {
         }
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "mute-notifications":
+          setThreadsNotificationsMuted([threadRef], true);
+          return;
+        case "unmute-notifications":
+          setThreadsNotificationsMuted([threadRef], false);
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");
