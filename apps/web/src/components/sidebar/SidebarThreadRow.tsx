@@ -823,8 +823,12 @@ export function resolveSidebarThreadStatus(
   lastVisitedAt: string | undefined,
   wokeAt: string | null,
   gt: ReturnType<typeof useGT>,
+  options?: { readonly suppressUnseenCompletion?: boolean },
 ) {
-  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const isUnread =
+    options?.suppressUnseenCompletion === true
+      ? false
+      : hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
@@ -1135,6 +1139,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     lastVisitedAt,
     props.wokeAt,
     gt,
+    { suppressUnseenCompletion: isNotificationsMuted },
   );
   const shouldRecede = shouldRecedeThreadListRow({
     status,

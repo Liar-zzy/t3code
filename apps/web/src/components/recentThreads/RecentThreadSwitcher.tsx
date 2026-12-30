@@ -35,6 +35,7 @@ import {
 } from "../../threadRoutes";
 import { textDirection } from "~/textDirection";
 import { useUiStateStore } from "../../uiStateStore";
+import { useMutedNotificationsStore } from "../../mutedNotificationsStore";
 import { useProjectLookups } from "../CommandPaletteLookups";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
@@ -360,6 +361,9 @@ function RecentThreadRow(props: {
   const thread = useQuietThreadShell(parseScopedThreadKey(threadKey));
   const gt = useGT();
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
+  const isNotificationsMuted = useMutedNotificationsStore(
+    (state) => state.mutedThreadKeys[threadKey] === true,
+  );
   if (thread === null || thread.archivedAt !== null) return null;
   const current = index === 0 && !view.open.covered;
   const selected = index === view.open.highlight;
@@ -371,6 +375,7 @@ function RecentThreadRow(props: {
     resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt),
     threadWokeAt(thread, { now: view.now }),
     gt,
+    { suppressUnseenCompletion: isNotificationsMuted },
   );
   const spoken = [
     thread.title,

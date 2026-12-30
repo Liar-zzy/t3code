@@ -1,7 +1,8 @@
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { resolveThreadStatusPill } from "./components/Sidebar.logic";
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
@@ -9,6 +10,7 @@ import {
 } from "./components/threadActionMenu.logic";
 import {
   isThreadNotificationsMuted,
+  isThreadOrLineageNotificationsMuted,
   MUTED_NOTIFICATIONS_STORAGE_KEY,
   setThreadsNotificationsMuted,
   useMutedNotificationsStore,
@@ -124,5 +126,71 @@ describe("mutedNotificationsStore", () => {
     expect(sidebarMuted.find((item) => item.id === "unmute-notifications")?.disabled).not.toBe(
       true,
     );
+  });
+
+  it("inherits mute state for side chats via parent or root lineage", () => {
+    const sideChatId = ThreadId.make("side-chat-1");
+    setThreadsNotificationsMuted([threadA], true);
+    expect(
+      isThreadOrLineageNotificationsMuted(threadA.environmentId, {
+        id: sideChatId,
+        lineage: { parentThreadId: threadA.threadId, rootThreadId: threadA.threadId },
+      }),
+    ).toBe(true);
+    expect(
+      isThreadOrLineageNotificationsMuted(threadB.environmentId, {
+        id: sideChatId,
+        lineage: { parentThreadId: threadA.threadId, rootThreadId: threadA.threadId },
+      }),
+    ).toBe(false);
+  });
+
+  it("suppresses Completed pill when muted while preserving errors and warnings", () => {
+    const completedThread = {
+      hasActionableProposedPlan: false,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      pendingSubagentRequest: null,
+      pendingGuestMessageCount: 0,
+      interactionMode: "default" as const,
+      latestRun: {
+        runId: RunId.make("run-1"),
+        status: "completed" as const,
+        requestedAt: "2026-12-30T00:00:00.000Z",
+        startedAt: "2026-12-30T00:00:01.000Z",
+        completedAt: "2026-12-30T00:00:10.000Z",
+        assistantMessageId: null,
+      },
+      runtime: null,
+      connectionPhase: undefined,
+      remoteWorking: false,
+      lastVisitedAt: "2026-12-30T00:00:00.000Z",
+    };
+
+    expect(resolveThreadStatusPill({ thread: completedThread })?.label).toBe("Completed");
+    expect(
+      resolveThreadStatusPill({ thread: completedThread, suppressUnseenCompletion: true }),
+    ).toBeNull();
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...completedThread, hasPendingApprovals: true },
+        suppressUnseenCompletion: true,
+      })?.label,
+    ).toBe("Pending Approval");
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...completedThread, hasPendingUserInput: true },
+        suppressUnseenCompletion: true,
+      })?.label,
+    ).toBe("Awaiting Input");
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...completedThread,
+          latestRun: { ...completedThread.latestRun, status: "failed" as const },
+        },
+        suppressUnseenCompletion: true,
+      })?.label,
+    ).toBe("Failed");
   });
 });

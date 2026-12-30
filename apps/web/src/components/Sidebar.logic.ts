@@ -1262,6 +1262,7 @@ export function resolveWorkingStartedAt(
 
 export function resolveThreadStatusPill(input: {
   thread: ThreadStatusInput;
+  suppressUnseenCompletion?: boolean;
 }): ThreadStatusPill | null {
   const { thread } = input;
 
@@ -1367,7 +1368,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (hasUnseenCompletion(thread)) {
+  if (!input.suppressUnseenCompletion && hasUnseenCompletion(thread)) {
     return {
       label: msg("Completed"),
       colorClass: "text-emerald-600 dark:text-emerald-300/90",

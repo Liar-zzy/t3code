@@ -56,7 +56,10 @@ import {
   resolveSidebarProjectScope,
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
-import { isThreadNotificationsMuted, useMutedNotificationsStore } from "../mutedNotificationsStore";
+import {
+  isThreadOrLineageNotificationsMuted,
+  useMutedNotificationsStore,
+} from "../mutedNotificationsStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
@@ -102,6 +105,7 @@ export function startThreadNotifications(
     {
       environmentId: EnvironmentId;
       threadId: ThreadId;
+      kind: ThreadNotificationKind;
       notification: Notification;
       visitedAtMs: number;
     }
@@ -116,9 +120,25 @@ export function startThreadNotifications(
   );
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
-  const isNotificationMuted = (environmentId: EnvironmentId, threadId: ThreadId) =>
-    excludedEnvironmentIds.has(environmentId) ||
-    isThreadNotificationsMuted({ environmentId, threadId });
+  const isEnvironmentExcluded = (environmentId: EnvironmentId) =>
+    excludedEnvironmentIds.has(environmentId);
+  const isThreadMuted = (
+    environmentId: EnvironmentId,
+    thread: {
+      readonly id: ThreadId;
+      readonly lineage?: OrchestrationV2ThreadShell["lineage"];
+    },
+  ) => isThreadOrLineageNotificationsMuted(environmentId, thread);
+  const isSuppressedForKind = (
+    environmentId: EnvironmentId,
+    thread: {
+      readonly id: ThreadId;
+      readonly lineage?: OrchestrationV2ThreadShell["lineage"];
+    },
+    kind: ThreadNotificationKind,
+  ) =>
+    isEnvironmentExcluded(environmentId) ||
+    (kind === "completion" && isThreadMuted(environmentId, thread));
 
   const activeThread = () =>
     (router.state.matches.at(-1)?.params ?? {}) as {
@@ -151,6 +171,7 @@ export function startThreadNotifications(
   const trackNotification = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
+    kind: ThreadNotificationKind,
     notification: Notification,
   ) => {
     const tag = threadNotificationTag(environmentId, thread.id);
@@ -158,6 +179,7 @@ export function startThreadNotifications(
     pending.set(tag, {
       environmentId,
       threadId: thread.id,
+      kind,
       notification,
       visitedAtMs: visitedAtMs(thread),
     });
@@ -183,24 +205,33 @@ export function startThreadNotifications(
     forgetNotification(tag, entry.notification);
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
-  const openToasts = new Map<string, Array<ToastId>>();
+  const openToasts = new Map<
+    string,
+    Array<{ readonly id: ToastId; readonly kind: ThreadNotificationKind }>
+  >();
   const forgetToast = (key: string, toastId: ToastId) => {
-    const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
+    const remaining = (openToasts.get(key) ?? []).filter((entry) => entry.id !== toastId);
     if (remaining.length === 0) openToasts.delete(key);
     else openToasts.set(key, remaining);
   };
-  const closeToasts = (shouldClose: (key: string) => boolean) => {
-    for (const [key, toastIds] of openToasts) {
-      if (!shouldClose(key)) continue;
-      for (const toastId of toastIds) toastManager.close(toastId);
-      openToasts.delete(key);
+  const closeToasts = (shouldClose: (key: string, kind: ThreadNotificationKind) => boolean) => {
+    for (const [key, entries] of openToasts) {
+      const remaining: Array<{ readonly id: ToastId; readonly kind: ThreadNotificationKind }> = [];
+      for (const entry of entries) {
+        if (shouldClose(key, entry.kind)) toastManager.close(entry.id);
+        else remaining.push(entry);
+      }
+      if (remaining.length === 0) openToasts.delete(key);
+      else openToasts.set(key, remaining);
     }
   };
-  const closeMatchingNotifications = (shouldClose: (key: string) => boolean) => {
+  const closeMatchingNotifications = (
+    shouldClose: (key: string, kind: ThreadNotificationKind) => boolean,
+  ) => {
     closeToasts(shouldClose);
     const count = badged.size;
     for (const [tag, entry] of pending) {
-      if (!shouldClose(threadKey(entry))) continue;
+      if (!shouldClose(threadKey(entry), entry.kind)) continue;
       entry.notification.close();
       pending.delete(tag);
       badged.delete(tag);
@@ -238,12 +269,12 @@ export function startThreadNotifications(
     const live = registry.get(environmentThreadShells.anyEnvironmentHidingAtom)
       ? new Set(registry.get(environmentThreadShells.threadRefsAtom).map(threadKey))
       : null;
-    const shouldClose = (key: string) => {
+    const shouldClose = (key: string, kind: ThreadNotificationKind) => {
       const ref = parseThreadKey(key);
       const state = watched.get(ref.environmentId)?.previous.get(ref.threadId);
       return (
         hidden.has(key) ||
-        isNotificationMuted(ref.environmentId, ref.threadId) ||
+        isSuppressedForKind(ref.environmentId, state?.raw ?? { id: ref.threadId }, kind) ||
         (live !== null && !live.has(key)) ||
         (scopedProjectKeys !== null && (!state || !inProjectScope(ref.environmentId, state.thread)))
       );
@@ -272,7 +303,7 @@ export function startThreadNotifications(
     const { thread, status } = state;
     if (
       !inProjectScope(environmentId, thread) ||
-      isNotificationMuted(environmentId, thread.id) ||
+      isSuppressedForKind(environmentId, state.raw, kind) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))
@@ -348,7 +379,7 @@ export function startThreadNotifications(
           },
         },
       });
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), { id: toastId, kind }]);
       return;
     }
     if (
@@ -369,7 +400,7 @@ export function startThreadNotifications(
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && windows,
       });
-      trackNotification(environmentId, thread, notification);
+      trackNotification(environmentId, thread, kind, notification);
       notification.addEventListener("click", () => {
         notification.close();
         forgetNotification(tag, notification);
@@ -470,7 +501,8 @@ export function startThreadNotifications(
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
           !inProjectScope(environmentId, state.thread) ||
-          isNotificationMuted(environmentId, state.thread.id),
+          isEnvironmentExcluded(environmentId) ||
+          isThreadMuted(environmentId, state.raw),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
@@ -483,7 +515,7 @@ export function startThreadNotifications(
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
-        if (!state || isNotificationMuted(environmentId, threadId)) return;
+        if (!state || isSuppressedForKind(environmentId, state.raw, kind)) return;
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);

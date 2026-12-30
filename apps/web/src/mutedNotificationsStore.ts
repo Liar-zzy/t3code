@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
@@ -101,6 +102,33 @@ export const useMutedNotificationsStore = create<MutedNotificationsStore>((set, 
 
 export function isThreadNotificationsMuted(ref: ScopedThreadRef): boolean {
   return useMutedNotificationsStore.getState().mutedThreadKeys[scopedThreadKey(ref)] === true;
+}
+
+export function isThreadOrLineageNotificationsMuted(
+  environmentId: EnvironmentId,
+  thread: {
+    readonly id: ThreadId;
+    readonly lineage?: {
+      readonly parentThreadId?: ThreadId | null | undefined;
+      readonly rootThreadId?: ThreadId | null | undefined;
+    };
+  },
+): boolean {
+  const muted = useMutedNotificationsStore.getState().mutedThreadKeys;
+  if (muted[scopedThreadKey({ environmentId, threadId: thread.id })] === true) return true;
+  if (
+    thread.lineage?.parentThreadId != null &&
+    muted[scopedThreadKey({ environmentId, threadId: thread.lineage.parentThreadId })] === true
+  ) {
+    return true;
+  }
+  if (
+    thread.lineage?.rootThreadId != null &&
+    muted[scopedThreadKey({ environmentId, threadId: thread.lineage.rootThreadId })] === true
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function setThreadsNotificationsMuted(
